@@ -1,49 +1,38 @@
-# Python
+# Final cleanup — required exclusions
+.venv/
+venv/
 __pycache__/
+*.pyc
+logs/
+artifacts/
+.env
+data/tickets.json
+.pytest_cache/
+*.log
+dry_run_output.txt
+
+# Python (additional)
 *.py[cod]
 *$py.class
-*.pyc
 *.pyo
 *.so
 .Python
 env/
-venv/
-.venv/
 ENV/
 build/
-develop-eggs/
 dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
+.eggs/
 *.egg
 
-# Test / coverage / cache
-.pytest_cache/
+# Test / coverage
 .coverage
 .coverage.*
 htmlcov/
 .tox/
-.nox/
-*.cover
 .cache/
 
-# Runtime / local artifacts (do not commit)
-logs/
-artifacts/
-*.log
-dry_run_output.txt
-
-# Environment variables
-.env
+# Environment
 .env.local
 .env.*.local
 
@@ -51,17 +40,12 @@ dry_run_output.txt
 .vscode/
 .idea/
 *.swp
-*.swo
 *~
 
-# Data artifacts (keep committed: faq.csv, customers.json, orders.json)
+# Data build artifacts
 data/*.pkl
 data/*.db
 data/embeddings/
-# Runtime-generated ticket store (created by policy_handler)
-data/tickets.json
-
-# Vector DB (legacy)
 qdrant_storage/
 
 # OS
