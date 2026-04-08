@@ -1,0 +1,39 @@
+[
+  {
+    "customer_id": "CUST001",
+    "email": "john.doe@example.com",
+    "name": "John Doe",
+    "account_tier": "Premium",
+    "signup_date": "2023-01-15",
+    "total_orders": 12,
+    "total_spent": 2450.00,
+    "past_tickets": 2,
+    "last_order_date": "2024-12-15",
+    "status": "active"
+  },
+  {
+    "customer_id": "CUST002",
+    "email": "jane.smith@example.com",
+    "name": "Jane Smith",
+    "account_tier": "Standard",
+    "signup_date": "2023-06-20",
+    "total_orders": 5,
+    "total_spent": 450.00,
+    "past_tickets": 0,
+    "last_order_date": "2024-11-20",
+    "status": "active"
+  },
+  {
+    "customer_id": "CUST003",
+    "email": "bob.wilson@example.com",
+    "name": "Bob Wilson",
+    "account_tier": "VIP",
+    "signup_date": "2022-03-10",
+    "total_orders": 28,
+    "total_spent": 5670.00,
+    "past_tickets": 3,
+    "last_order_date": "2024-12-20",
+    "status": "active"
+  }
+]
+

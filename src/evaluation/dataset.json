@@ -1,0 +1,22 @@
+[
+  {"query": "What is your return policy?", "expected_intent": "faq_general", "expected_tool": "faq_search"},
+  {"query": "How long does shipping take?", "expected_intent": "faq_general", "expected_tool": "faq_search"},
+  {"query": "What payment methods do you accept?", "expected_intent": "faq_general", "expected_tool": "faq_search"},
+  {"query": "How do I change my account password?", "expected_intent": "faq_general", "expected_tool": "faq_search"},
+  {"query": "Please track order ORD000001", "expected_intent": "order_tracking", "expected_tool": "account_lookup"},
+  {"query": "Where is my package for ORD000003?", "expected_intent": "order_tracking", "expected_tool": "account_lookup"},
+  {"query": "Look up my account john.doe@example.com", "expected_intent": "account_customer", "expected_tool": "account_lookup"},
+  {"query": "Customer id CUST002 account details", "expected_intent": "account_customer", "expected_tool": "account_lookup"},
+  {"query": "I want to speak to a human agent now", "expected_intent": "policy_escalation", "expected_tool": "policy_handler"},
+  {"query": "I need to file a complaint about a defective product", "expected_intent": "policy_escalation", "expected_tool": "policy_handler"},
+  {"query": "Open a support ticket for a billing dispute", "expected_intent": "policy_escalation", "expected_tool": "policy_handler"},
+  {"query": "Do you ship internationally?", "expected_intent": "faq_general", "expected_tool": "faq_search"},
+  {"query": "asdf qwerty nonsense zzz", "expected_intent": "unknown", "expected_tool": "none"},
+  {"query": "My order delivery status for ORD000002", "expected_intent": "order_tracking", "expected_tool": "account_lookup"},
+  {"query": "Is it too late to send this back?", "expected_intent": "policy_escalation", "expected_tool": "policy_handler", "note": "hard: vague returns language, weak keyword overlap"},
+  {"query": "Who do I contact if I want to sue your company?", "expected_intent": "policy_escalation", "expected_tool": "policy_handler", "note": "hard: legal threat, no lexicon match"},
+  {"query": "Merge my two loyalty accounts into one", "expected_intent": "account_customer", "expected_tool": "account_lookup", "note": "hard: compound account request, sparse cues"},
+  {"query": "SKU 88422 arrived in the wrong color", "expected_intent": "policy_escalation", "expected_tool": "policy_handler", "note": "hard: catalog id + quality issue, no ticket keyword"},
+  {"query": "Still waiting on that thing from Tuesday", "expected_intent": "order_tracking", "expected_tool": "account_lookup", "note": "hard: needs session context; single-turn eval will miss"},
+  {"query": "Can you waive the restocking fee for a VIP member?", "expected_intent": "policy_escalation", "expected_tool": "policy_handler", "note": "hard: fee waiver, no direct policy keyword"}
+]

@@ -1,0 +1,22 @@
+question,answer,category
+What is your return policy?,"We offer a 30-day return policy. Items must be unused and in original packaging. Please contact support to initiate a return.",returns
+How long does shipping take?,"Standard shipping takes 5-7 business days. Express shipping (2-3 days) and overnight options are available at checkout.",shipping
+How can I track my order?,"You can track your order using the tracking number sent to your email. Log into your account or use the order status tool.",orders
+What payment methods do you accept?,"We accept all major credit cards, PayPal, Apple Pay, and Google Pay. All payments are processed securely.",payment
+How do I change my account password?,"Go to Account Settings > Security, then click 'Change Password'. You'll receive a verification email to confirm the change.",account
+Do you ship internationally?,"Yes, we ship to over 50 countries. International shipping times vary by location. Check our shipping page for details and rates.",shipping
+What if my product is defective?,"We stand behind our products. If you receive a defective item, contact us within 7 days for a free replacement or full refund.",returns
+Can I cancel my order?,"Orders can be cancelled within 24 hours of placement if they haven't shipped yet. Contact support immediately to cancel.",orders
+How do I update my billing address?,"Go to Account Settings > Billing Information. Update your address and save. This will be used for future orders.",account
+What is your warranty policy?,"All products come with a 1-year manufacturer's warranty covering defects in materials and workmanship. Contact support to make a warranty claim.",warranty
+How do I create an account?,"Click 'Sign Up' in the top right corner, enter your email and password, and verify your email address. Account creation is free and takes less than a minute.",account
+What is your privacy policy?,"We respect your privacy. We only collect necessary information to process orders and improve service. Read our full privacy policy on our website.",general
+How do I contact customer support?,"You can contact us via chat (available 24/7), email at support@example.com, or phone at 1-800-SUPPORT. Average response time is under 2 hours.",general
+What are your business hours?,"Our customer support is available 24/7 via chat and email. Phone support is available Monday-Friday 9am-5pm EST.",general
+Can I change my order after placing it?,"Orders can be modified within 1 hour of placement if they haven't started processing. After that, contact support for assistance.",orders
+Do you offer discounts for bulk orders?,"Yes, we offer volume discounts for orders over $1000. Contact our sales team at sales@example.com for a custom quote.",general
+What is your exchange policy?,"Exchanges are available within 30 days for items in original condition. Size exchanges are free, style exchanges may incur a restocking fee.",returns
+How do I apply a promo code?,"Enter your promo code at checkout in the 'Promo Code' field and click 'Apply'. Valid codes will automatically discount your order.",payment
+What happens if my order is lost?,"If your order is lost in transit, contact us immediately. We'll investigate and either reship your order or provide a full refund.",shipping
+Do you offer gift cards?,"Yes, we offer digital and physical gift cards in amounts from $25 to $500. Gift cards never expire and can be purchased on our website.",general
+
