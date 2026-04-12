@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +13,9 @@ from typing import Any, Dict, List
 
 import config
 from src.tools.schemas import PolicyInput
+
+# Serialize ticket persistence (same path across tool instances / threads).
+_TICKET_WRITE_LOCK = threading.Lock()
 
 
 # Static policy text (deterministic).
@@ -51,23 +57,41 @@ class PolicyHandlerTool:
         self._tickets_path = self._data_dir / "tickets.json"
 
     def _save_ticket(self, row: Dict[str, Any]) -> str:
-        tickets: List[Dict[str, Any]] = []
-        if self._tickets_path.exists():
-            with self._tickets_path.open(encoding="utf-8") as f:
-                raw = json.load(f)
-                if isinstance(raw, list):
-                    tickets = raw
-        ticket_id = f"TKT-{uuid.uuid4().hex[:8].upper()}"
-        row = {
-            "ticket_id": ticket_id,
-            "created_at": datetime.now().isoformat(),
-            **row,
-        }
-        tickets.append(row)
-        self._tickets_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._tickets_path.open("w", encoding="utf-8") as f:
-            json.dump(tickets, f, indent=2)
-        return ticket_id
+        with _TICKET_WRITE_LOCK:
+            tickets: List[Dict[str, Any]] = []
+            if self._tickets_path.exists():
+                try:
+                    with self._tickets_path.open(encoding="utf-8") as f:
+                        raw = json.load(f)
+                    if isinstance(raw, list):
+                        tickets = raw
+                except (OSError, json.JSONDecodeError):
+                    tickets = []
+            ticket_id = f"TKT-{uuid.uuid4().hex[:8].upper()}"
+            row = {
+                "ticket_id": ticket_id,
+                "created_at": datetime.now().isoformat(),
+                **row,
+            }
+            tickets.append(row)
+            self._tickets_path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(
+                suffix=".tmp",
+                prefix="tickets_",
+                dir=str(self._tickets_path.parent.resolve()),
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(tickets, f, indent=2)
+                os.replace(tmp_path, self._tickets_path)
+            except Exception:
+                try:
+                    if os.path.isfile(tmp_path):
+                        os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
+            return ticket_id
 
     @staticmethod
     def _priority(text: str) -> str:

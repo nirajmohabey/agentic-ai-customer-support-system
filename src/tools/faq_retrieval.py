@@ -21,6 +21,7 @@ class FAQRetrievalTool:
     def __init__(self, data_dir: Path | None = None):
         self._data_dir = data_dir or config.DATA_DIR
         self._rows: List[Tuple[str, str, str]] = []
+        self._row_tokens: List[set] = []
         self._load()
 
     def _load(self) -> None:
@@ -35,6 +36,7 @@ class FAQRetrievalTool:
                 c = (row.get("category") or "general").strip()
                 if q and a:
                     self._rows.append((q, a, c))
+                    self._row_tokens.append(self._tokens(q + " " + c))
 
     @staticmethod
     def _tokens(text: str) -> set:
@@ -73,8 +75,8 @@ class FAQRetrievalTool:
 
         best_score = 0.0
         best: Tuple[str, str, str] | None = None
-        for question, answer, category in self._rows:
-            t = self._tokens(question + " " + category)
+        for idx, (question, answer, category) in enumerate(self._rows):
+            t = self._row_tokens[idx]
             if not t:
                 continue
             inter = len(qt & t)

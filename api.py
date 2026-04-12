@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -33,7 +34,9 @@ orchestrator = SupportOrchestrator()
 latency_tracker = LatencyTracker()
 metrics_dashboard = MetricsDashboard(latency_tracker)
 
-sessions: Dict[str, SessionMemory] = {}
+# Cap in-memory sessions (LRU: evict least-recently-used when at capacity).
+_MAX_SESSIONS = 100
+sessions: OrderedDict[str, SessionMemory] = OrderedDict()
 
 
 class QueryRequest(BaseModel):
@@ -78,12 +81,14 @@ async def health_check():
 
 
 def _get_memory(session_id: str, customer_id: Optional[str]) -> SessionMemory:
-    if session_id not in sessions:
-        m = SessionMemory(session_id=session_id)
-        if customer_id:
-            m.customer_id = customer_id
-        sessions[session_id] = m
-    mem = sessions[session_id]
+    if session_id in sessions:
+        sessions.move_to_end(session_id)
+        mem = sessions[session_id]
+    else:
+        while len(sessions) >= _MAX_SESSIONS:
+            sessions.popitem(last=False)
+        mem = SessionMemory(session_id=session_id)
+        sessions[session_id] = mem
     if customer_id:
         mem.customer_id = customer_id
     return mem
@@ -152,6 +157,7 @@ async def get_metrics():
 async def get_session(session_id: str):
     if session_id not in sessions:
         raise HTTPException(status_code=404, detail="Session not found")
+    sessions.move_to_end(session_id)
     mem = sessions[session_id]
     return {
         "session_id": session_id,
@@ -166,7 +172,7 @@ async def get_session(session_id: str):
 async def delete_session(session_id: str):
     if session_id not in sessions:
         raise HTTPException(status_code=404, detail="Session not found")
-    del sessions[session_id]
+    sessions.pop(session_id)
     return {"message": "Session deleted"}
 
 

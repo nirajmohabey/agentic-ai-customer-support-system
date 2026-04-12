@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 import config
 from src.agents.response_agent import ResponseAgent
-from src.agents.router_agent import RouterAgent, RouterDecision
+from src.agents.router_agent import RouterAgent
 from src.memory.store import SessionMemory
 from src.tools.account_lookup import AccountLookupTool
 from src.tools.faq_retrieval import FAQRetrievalTool
@@ -98,14 +98,13 @@ class SupportOrchestrator:
         tool_out: Optional[Dict[str, Any]] = None
         fallback: Optional[str] = None
 
-        if self.router.is_low_confidence(decision) or decision.selected_tool == "none":
-            trace["failure"] = "low_confidence_or_unknown" if self.router.is_low_confidence(
-                decision
-            ) else "unknown_intent"
+        low_conf = self.router.is_low_confidence(decision)
+        if low_conf or decision.selected_tool == "none":
+            trace["failure"] = "low_confidence_or_unknown" if low_conf else "unknown_intent"
             trace["response_path"] = "clarification"
             fallback = (
                 "low_confidence_router"
-                if self.router.is_low_confidence(decision)
+                if low_conf
                 else "no_tool"
             )
             tool_name = None
@@ -126,6 +125,8 @@ class SupportOrchestrator:
                         "query": f"Automated tool error ({err}). User said: {query}",
                     }
                 )
+                trace["executed_tool"] = tool_name
+                trace["tool_output"] = tool_out
                 memory.record_tool_output("policy_handler_fallback", tool_out)
             elif tool_out and not tool_out.get("ok", True):
                 # Business-level failure: e.g. customer_not_found — still deterministic path

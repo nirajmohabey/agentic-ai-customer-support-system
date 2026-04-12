@@ -20,6 +20,22 @@ class AccountLookupTool:
         self._data_dir = data_dir or config.DATA_DIR
         self._customers: List[Dict[str, Any]] = self._read_json("customers.json")
         self._orders: List[Dict[str, Any]] = self._read_json("orders.json")
+        self._customer_exact: Dict[str, Dict[str, Any]] = {}
+        self._order_exact: Dict[str, Dict[str, Any]] = {}
+        self._build_indexes()
+
+    def _build_indexes(self) -> None:
+        for c in self._customers:
+            email = str(c.get("email", "")).lower().strip()
+            cid = str(c.get("customer_id", "")).lower().strip()
+            if email:
+                self._customer_exact[email] = c
+            if cid:
+                self._customer_exact[cid] = c
+        for o in self._orders:
+            oid = str(o.get("order_id", "")).upper().strip()
+            if oid:
+                self._order_exact[oid] = o
 
     def _read_json(self, name: str) -> List[Dict[str, Any]]:
         path = self._data_dir / name
@@ -44,11 +60,9 @@ class AccountLookupTool:
 
     def _find_customer(self, identifier: str) -> Optional[Dict[str, Any]]:
         ident = identifier.lower().strip()
-        for c in self._customers:
-            email = str(c.get("email", "")).lower()
-            cid = str(c.get("customer_id", "")).lower()
-            if ident == email or ident == cid:
-                return c
+        exact = self._customer_exact.get(ident)
+        if exact:
+            return exact
         for c in self._customers:
             email = str(c.get("email", "")).lower()
             cid = str(c.get("customer_id", "")).lower()
@@ -58,9 +72,9 @@ class AccountLookupTool:
 
     def _find_order(self, identifier: str) -> Optional[Dict[str, Any]]:
         oid = self._normalize_order_id(identifier)
-        for o in self._orders:
-            if str(o.get("order_id", "")).upper() == oid:
-                return o
+        exact = self._order_exact.get(oid)
+        if exact:
+            return exact
         for o in self._orders:
             if oid and oid in str(o.get("order_id", "")).upper():
                 return o
