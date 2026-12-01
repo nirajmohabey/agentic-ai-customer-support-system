@@ -1,6 +1,6 @@
-# Agentic AI Customer Support System — Decision Pipeline (Flagship)
+# Customer support routing
 
-This repository implements a **traceable, multi-step decision system** for customer support. It answers the question: *given a free-text request, which tool should run, and how do we combine the result into a safe, consistent outcome?* It is **not** a conversational chatbot: there is no LLM in the hot path; routing and formatting are **deterministic**.
+The service routes a support request to a tool, formats the result, and records how it made the decision. Routing follows fixed rules and runs without a language model.
 
 ---
 
