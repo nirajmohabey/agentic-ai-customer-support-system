@@ -1,6 +1,7 @@
 """Minimal session memory: conversation turns and recent tool outputs."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -14,65 +15,42 @@ class SessionMemory:
     tool_outputs: List[Dict[str, Any]] = field(default_factory=list)
     traces: List[Dict[str, Any]] = field(default_factory=list)
 
+    _context: Dict[str, Optional[str]] = field(default_factory=lambda: {
+        "last_order_id": None, "last_customer_email": None, "last_customer_id": None,
+    })
+
+    @staticmethod
+    def _remember(items, row, *, count=16, byte_limit=16384):
+        row["ts"] = datetime.now().isoformat()
+        items.append(row)
+        del items[:-count]
+        while items and len(json.dumps(items, ensure_ascii=False).encode()) > byte_limit:
+            items.pop(0)
+
     def add_user(self, text: str) -> None:
-        self.messages.append(
-            {
-                "role": "user",
-                "content": text,
-                "ts": datetime.now().isoformat(),
-            }
-        )
+        self._remember(self.messages, {"role": "user", "content": text[:1024]})
 
     def add_assistant(self, text: str, meta: Optional[Dict[str, Any]] = None) -> None:
-        self.messages.append(
-            {
-                "role": "assistant",
-                "content": text,
-                "ts": datetime.now().isoformat(),
-                "meta": meta or {},
-            }
-        )
+        self._remember(self.messages, {"role": "assistant", "content": text[:2048], "meta": meta or {}})
 
     def record_tool_output(self, tool: str, payload: Dict[str, Any]) -> None:
-        self.tool_outputs.append(
-            {
-                "tool": tool,
-                "payload": payload,
-                "ts": datetime.now().isoformat(),
-            }
-        )
+        self._remember(self.tool_outputs, {"tool": tool, "payload": payload}, count=8)
+        if not payload.get("ok"):
+            return
+        data = payload.get("data") or {}
+        if payload.get("record_type") == "order" and data.get("order_id"):
+            self._context["last_order_id"] = str(data["order_id"])[:64]
+        if payload.get("record_type") == "customer":
+            if data.get("email"):
+                self._context["last_customer_email"] = str(data["email"]).lower()[:254]
+            if data.get("customer_id"):
+                self._context["last_customer_id"] = str(data["customer_id"])[:64]
 
     def append_trace(self, step: str, data: Dict[str, Any]) -> None:
-        self.traces.append({"step": step, "data": data, "ts": datetime.now().isoformat()})
+        self._remember(self.traces, {"step": step, "data": data})
 
     def recent_turns(self, n: int = 8) -> List[Dict[str, Any]]:
         return self.messages[-n:]
 
     def get_routing_context(self) -> Dict[str, Optional[str]]:
-        """
-        Summarize last successful lookups for follow-up routing.
-        Scans recent tool_outputs newest-first.
-        """
-        last_order: Optional[str] = None
-        last_email: Optional[str] = None
-        last_cust: Optional[str] = None
-        for entry in reversed(self.tool_outputs):
-            payload = entry.get("payload") or {}
-            if not payload.get("ok"):
-                continue
-            data = payload.get("data") or {}
-            rt = payload.get("record_type")
-            if rt == "order" and data.get("order_id") and last_order is None:
-                last_order = str(data["order_id"])
-            if rt == "customer":
-                if data.get("email") and last_email is None:
-                    last_email = str(data["email"]).lower()
-                if data.get("customer_id") and last_cust is None:
-                    last_cust = str(data["customer_id"])
-            if last_order and last_email:
-                break
-        return {
-            "last_order_id": last_order,
-            "last_customer_email": last_email,
-            "last_customer_id": last_cust,
-        }
+        return self._context.copy()

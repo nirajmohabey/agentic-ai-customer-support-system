@@ -40,9 +40,9 @@ class FAQRetrievalTool:
 
     @staticmethod
     def _tokens(text: str) -> set:
-        text = text.lower()
+        text = text[:2048].lower()
         text = re.sub(r"[^a-z0-9\s]", " ", text)
-        return {t for t in text.split() if len(t) > 1}
+        return {t for t in text.split(maxsplit=128)[:128] if len(t) > 1}
 
     def run(self, inp: FAQInput) -> FAQOutput:
         q = (inp.get("query") or "").strip()

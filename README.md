@@ -93,7 +93,7 @@ Trace shape (subset):
 |------|----------------|-------------|
 | **faq_search** | CSV FAQ store, token-overlap score vs questions | Fully deterministic |
 | **account_lookup** | Mock JSON customers + orders | Fully deterministic |
-| **policy_handler** | Static policy snippets, optional ticket append to `data/tickets.json`, escalation flags | Rule-based, deterministic |
+| **policy_handler** | Static policy snippets, separate authenticated ticket submission, escalation flags | Rule-based, deterministic |
 
 Schemas and failure codes are documented in `src/tools/schemas.py` and tool docstrings.
 
@@ -116,7 +116,7 @@ Schemas and failure codes are documented in `src/tools/schemas.py` and tool docs
 6. On tool exception → run `policy_handler` with an error context (explicit fallback).
 7. Response agent composes final text; store assistant turn + final trace.
 
-Every step is visible in the returned `trace` object (no hidden graph execution).
+The local CLI includes a decision trace. HTTP responses include only the answer and routing summary.
 
 ---
 
@@ -128,7 +128,7 @@ Every step is visible in the returned `trace` object (no hidden graph execution)
 - `tool_outputs`: payloads from each tool invocation (used to infer **last order id** / **last customer email** for follow-ups).
 - `traces`: ordered steps (`router`, `final`, …).
 
-`get_routing_context()` walks recent successful `account_lookup` results so a vague second turn like “Where is that order now?” can resolve to the previous `ORD######` without the user retyping it.
+`get_routing_context()` retains compact routing hints from successful `account_lookup` results so a vague second turn like “Where is that order now?” can resolve to the previous `ORD######` without the user retyping it.
 
 No vector DB, no external memory framework.
 
@@ -172,7 +172,7 @@ These numbers are **computed** from the live router; they are not hard-coded. Ch
 | Unknown / low-confidence route | No tool call; clarification template |
 | FAQ no match | Structured “no match” message; suggests order/email |
 | Customer/order not found | Lookup failure code in tool output; response cites failure |
-| Policy handler IO error | `ticket_persist_error`; user asked to retry or escalate |
+| Ticket queue temporarily unavailable | HTTP 503. Retry with the same idempotency key |
 | Tool exception in orchestrator | `policy_handler` invoked with error context |
 
 ---
@@ -229,9 +229,13 @@ python -m src.evaluation.run_eval
 
 ```bash
 python api.py
-# POST http://localhost:8000/process  JSON: {"query": "..."}
-# Legacy alias: POST /chat
 ```
+
+Before startup, set `SUPPORT_CUSTOMER_TOKENS` in the environment to a JSON object mapping operator-verified customer IDs to distinct random token strings of at least 32 characters. Distribute tokens privately. Missing configuration disables access. Use one worker bound to loopback or a trusted HTTPS proxy. Session limits are per worker.
+
+Send `Authorization: Bearer <customer token>` with each request. Start with `POST /sessions` and pass the returned `session_id` with `query` to `POST /process` or `POST /chat`. Each customer can keep four sessions. Inactive sessions expire after 30 minutes. History retains at most 16 messages, eight tool outputs and 16 trace steps, each collection capped at 16 KiB. HTTP requests allow 8 KiB and queries allow 1,024 characters.
+
+Chat provides policy information only. Submit a ticket explicitly with `POST /tickets`, a JSON `query` and an `Idempotency-Key` header containing a fresh UUID. Reuse that UUID for retries. The queue uses `data/tickets.db` with 1,024 slots and a 32 MiB database limit. It suppresses duplicate descriptions for 24 hours and purges expired entries on writes after 30 days. Each customer may create three tickets per minute and 20 per day. Source limits are six per minute and 60 per day. Historical JSON files remain untouched.
 
 **5. Optional UI**
 
