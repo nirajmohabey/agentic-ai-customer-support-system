@@ -1,7 +1,7 @@
 """Streamlit frontend for Agentic AI Customer Support System."""
 import streamlit as st
 import requests
-import json
+import uuid
 from datetime import datetime
 import os
 
@@ -25,11 +25,26 @@ if "metrics" not in st.session_state:
     st.session_state.metrics = None
 
 
+def reset_session():
+    st.session_state.session_id = None
+    st.session_state.conversation_history = []
+    st.session_state.ticket_key = str(uuid.uuid4())
+
+
+def headers():
+    return {"Authorization": "Bearer " + st.session_state.customer_token}
+
+
 def send_query(query: str, session_id: str = None) -> dict:
     """Send query to API."""
     try:
+        if not session_id:
+            created = requests.post(f"{API_BASE_URL}/sessions", headers=headers(), timeout=10)
+            created.raise_for_status()
+            session_id = created.json()["session_id"]
         response = requests.post(
             f"{API_BASE_URL}/chat",
+            headers=headers(),
             json={"query": query, "session_id": session_id},
             timeout=30
         )
@@ -38,9 +53,9 @@ def send_query(query: str, session_id: str = None) -> dict:
     except requests.exceptions.RequestException as e:
         return {
             "error": f"Error connecting to API: {str(e)}",
-            "response": "Please ensure the API server is running.",
+            "response": "Check your access token and start a new session if the previous one expired.",
             "session_id": session_id or "",
-            "escalated": True
+            "escalated": False
         }
 
 
@@ -59,13 +74,32 @@ with st.sidebar:
     st.title("🤖 Agentic AI Support")
     st.markdown("---")
     
+    st.text_input("Customer access token", type="password", key="customer_token", on_change=reset_session)
+    with st.form("support_ticket"):
+        issue = st.text_area("Describe your issue", max_chars=1024)
+        if st.form_submit_button("Submit ticket") and issue.strip():
+            key = st.session_state.setdefault("ticket_key", str(uuid.uuid4()))
+            try:
+                ticket = requests.post(
+                    f"{API_BASE_URL}/tickets", json={"query": issue},
+                    headers={**headers(), "Idempotency-Key": key}, timeout=10,
+                )
+                ticket.raise_for_status()
+                st.success("Submitted " + ticket.json()["ticket_id"])
+                st.session_state.ticket_key = str(uuid.uuid4())
+            except requests.exceptions.RequestException:
+                st.error("Ticket submission could not be confirmed. Check your token and retry.")
+
     # Session info
     if st.session_state.session_id:
         st.info(f"**Session ID:**\n`{st.session_state.session_id[:8]}...`")
         
         if st.button("🔄 New Session"):
-            st.session_state.session_id = None
-            st.session_state.conversation_history = []
+            try:
+                requests.delete(f"{API_BASE_URL}/sessions/{st.session_state.session_id}", headers=headers(), timeout=5)
+            except requests.exceptions.RequestException:
+                pass
+            reset_session()
             st.rerun()
     
     st.markdown("---")
@@ -139,7 +173,11 @@ if st.session_state.conversation_history:
                             st.write(f"**Escalated:** {'Yes' if metadata['escalated'] else 'No'}")
 
 # Chat input
-query = st.chat_input("Ask a question...")
+if not st.session_state.customer_token:
+    st.info("Enter your customer access token in the sidebar to begin.")
+    st.stop()
+
+query = st.chat_input("Ask a question...", max_chars=1024)
 
 if query:
     # Add user message to history
@@ -178,7 +216,7 @@ if query:
                     if result.get("tool_used"):
                         st.write(f"**Tool Used:** {result['tool_used']}")
                     if result.get("escalated"):
-                        st.warning("⚠️ This query was escalated to human support.")
+                        st.warning("Use the sidebar to submit a ticket for human support.")
                     if result.get("latency"):
                         st.write(f"**Response Time:** {result['latency']:.2f}s")
                     if result.get("iteration_count"):
@@ -198,6 +236,7 @@ if query:
                 }
             })
     
+    st.session_state.conversation_history = st.session_state.conversation_history[-16:]
     st.rerun()
 
 # Example queries
