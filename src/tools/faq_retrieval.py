@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 import config
-from src.tools.schemas import FAQInput
+from src.tools.schemas import FAQInput, FAQOutput
 
 
 class FAQRetrievalTool:
