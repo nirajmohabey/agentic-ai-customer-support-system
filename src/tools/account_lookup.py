@@ -4,10 +4,10 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import config
-from src.tools.schemas import AccountLookupInput
+from src.tools.schemas import AccountLookupInput, AccountLookupOutput
 
 
 class AccountLookupTool:
@@ -20,22 +20,18 @@ class AccountLookupTool:
         self._data_dir = data_dir or config.DATA_DIR
         self._customers: List[Dict[str, Any]] = self._read_json("customers.json")
         self._orders: List[Dict[str, Any]] = self._read_json("orders.json")
-        self._customer_exact: Dict[str, Dict[str, Any]] = {}
-        self._order_exact: Dict[str, Dict[str, Any]] = {}
-        self._build_indexes()
+        self._customer_exact = self._index(self._customers, ("email", "customer_id"))
+        self._order_exact = self._index(self._orders, ("order_id",))
 
-    def _build_indexes(self) -> None:
-        for c in self._customers:
-            email = str(c.get("email", "")).lower().strip()
-            cid = str(c.get("customer_id", "")).lower().strip()
-            if email:
-                self._customer_exact[email] = c
-            if cid:
-                self._customer_exact[cid] = c
-        for o in self._orders:
-            oid = str(o.get("order_id", "")).upper().strip()
-            if oid:
-                self._order_exact[oid] = o
+    @staticmethod
+    def _index(rows, fields):
+        index = {}
+        for row in rows:
+            keys = {str(row.get(field) or "").strip().lower() for field in fields}
+            for key in keys - {""}:
+                # Collisions must never depend on JSON row order.
+                index[key] = None if key in index else row
+        return index
 
     def _read_json(self, name: str) -> List[Dict[str, Any]]:
         path = self._data_dir / name
@@ -46,39 +42,11 @@ class AccountLookupTool:
         return data if isinstance(data, list) else []
 
     @staticmethod
-    def _normalize_order_id(raw: str) -> str:
-        s = raw.upper().strip()
-        m = re.search(r"ORD\s*#?\s*(\d+)", s, re.I)
-        if m:
-            return "ORD" + m.group(1).zfill(6)
-        m = re.search(r"ORD(\d+)", s, re.I)
-        if m:
-            return "ORD" + m.group(1).zfill(6)
-        if s.isdigit():
-            return "ORD" + s.zfill(6)
-        return s
-
-    def _find_customer(self, identifier: str) -> Optional[Dict[str, Any]]:
-        ident = identifier.lower().strip()
-        exact = self._customer_exact.get(ident)
-        if exact:
-            return exact
-        for c in self._customers:
-            email = str(c.get("email", "")).lower()
-            cid = str(c.get("customer_id", "")).lower()
-            if ident in email or ident in cid:
-                return c
-        return None
-
-    def _find_order(self, identifier: str) -> Optional[Dict[str, Any]]:
-        oid = self._normalize_order_id(identifier)
-        exact = self._order_exact.get(oid)
-        if exact:
-            return exact
-        for o in self._orders:
-            if oid and oid in str(o.get("order_id", "")).upper():
-                return o
-        return None
+    def _key(kind: str, identifier: str) -> str:
+        key = identifier.lower().strip()
+        prefix, width = ("ord", 6) if kind == "order" else ("cust", 3)
+        short = re.fullmatch(rf"{prefix}\s*#\s*([0-9]{{1,{width}}})", key)
+        return prefix + short[1].zfill(width) if short else key
 
     def run(self, inp: AccountLookupInput) -> AccountLookupOutput:
         kind = inp.get("lookup_kind")
@@ -91,6 +59,7 @@ class AccountLookupTool:
                 "summary": "",
                 "failure": "missing_identifier",
             }
+        key = self._key(kind, ident)
         if kind == "customer":
             if not self._customers:
                 return {
@@ -100,14 +69,14 @@ class AccountLookupTool:
                     "summary": "",
                     "failure": "customer_db_unavailable",
                 }
-            c = self._find_customer(ident)
+            c = self._customer_exact.get(key)
             if not c:
                 return {
                     "ok": False,
                     "record_type": "customer",
                     "data": None,
                     "summary": "",
-                    "failure": "customer_not_found",
+                    "failure": "ambiguous_identifier" if key in self._customer_exact else "customer_not_found",
                 }
             summary = (
                 f"Customer {c.get('name')} ({c.get('customer_id')}), "
@@ -130,14 +99,14 @@ class AccountLookupTool:
                     "summary": "",
                     "failure": "order_db_unavailable",
                 }
-            o = self._find_order(ident)
+            o = self._order_exact.get(key)
             if not o:
                 return {
                     "ok": False,
                     "record_type": "order",
                     "data": None,
                     "summary": "",
-                    "failure": "order_not_found",
+                    "failure": "ambiguous_identifier" if key in self._order_exact else "order_not_found",
                 }
             summary = (
                 f"Order {o.get('order_id')} is {o.get('status')} "

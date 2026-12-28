@@ -144,24 +144,20 @@ Run:
 python -m src.evaluation.run_eval
 ```
 
-**Latest run (representative):**
+**Offline results on the 20 bundled cases**
 
 ```
-Routing Accuracy: 14/20
-Tool Selection Accuracy: 14/20
+Routing Accuracy: 19/20
+Tool Selection Accuracy: 19/20
 ```
 
-The six difficult rows are **supposed to stress the lexicon**: vague returns language, legal phrasing, SKU-style product issues, loyalty merges, colloquial “waiting on that thing,” fee waivers. On **single-turn** evaluation (no session memory), the router often returns `unknown` / `none` — which is an honest outcome for keyword-only systems.
+Both measures were 14/20 before the rule changes. This is a regression set used to develop the rules. Its scores cannot estimate performance on new customers' messages.
 
-### Failure analysis (evaluation)
+The one remaining mismatch is “Still waiting on that thing from Tuesday”. Its label assumes an order. With no prior order, the router asks for clarification. The session test checks that the same question resolves to the previous order when one is available.
 
-| Symptom | Cause | What the system does |
-|--------|--------|----------------------|
-| `unknown` + `none` on hard rows | No bucket keyword overlap (e.g. “sue,” “SKU,” “loyalty,” “restocking fee”) | Clarification path; no tool call |
-| “Still waiting on that thing from Tuesday” labeled wrong in offline eval | Gold label assumes **order_tracking**, but eval calls `route(query)` **without** memory | With a prior successful order lookup in-session, the same phrase routes with **high** tier via `context:last_order_id` (see trace example below) |
-| Ambiguous near-ties | Two intents score similarly | `ambiguous:runner_up_close` in explanation → **low** tier → clarification |
+### Account and order identifiers
 
-These numbers are **computed** from the live router; they are not hard-coded. Changing rules or `dataset.json` changes the score.
+Lookup requires one complete email address, a customer ID such as `CUST001`, or an order ID such as `ORD000001`. Matching ignores case and surrounding whitespace. Explicit short forms such as `ORD #1` are accepted. Substrings and conflicting identifiers return no record. A lookup in the mock dataset does not establish a customer's identity or authorize access to a real account.
 
 ---
 
@@ -179,7 +175,7 @@ These numbers are **computed** from the live router; they are not hard-coded. Ch
 
 ## Design tradeoffs
 
-- **Determinism vs coverage:** Keyword routers are cheap, auditable, and repeatable, but **long-tail language** (legal threats, SKU-heavy messages, loyalty merges) falls through unless you add rules or another mechanism. We keep the gap visible in evaluation instead of hiding it behind a passing score.
+- Unfamiliar wording can still require clarification. Keep new examples separate from the regression cases when estimating accuracy.
 - **Clarification vs false execution:** **Low tier** and **ambiguous** paths prefer **asking** over calling the wrong tool — better for trust than a confident wrong lookup.
 - **Session context vs privacy:** Reusing the last order id in-session is convenient but must be bounded (we only scan recent tool outputs, not unbounded history) and should be disclosed in a real product.
 - **Tie-break priority:** Policy wins keyword ties to bias toward safe escalation paths when language could be both informational and sensitive — a product choice, not a universal rule.

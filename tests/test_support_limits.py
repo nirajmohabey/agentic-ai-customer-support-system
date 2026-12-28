@@ -75,3 +75,26 @@ def test_bounded_requests_and_memory(client):
     assert all(len(json.dumps(rows).encode()) <= 16384 for rows in [mem.messages, mem.tool_outputs, mem.traces])
     assert mem.get_routing_context()["last_order_id"] == "order"
     assert len(FAQRetrievalTool._tokens(" ".join(str(i) for i in range(200)))) <= 128
+
+
+def test_chat_rejects_partial_and_ambiguous_followups(client, monkeypatch):
+    from src.tools.account_lookup import AccountLookupTool
+
+    (api.config.DATA_DIR / "customers.json").write_text(json.dumps([
+        {"customer_id": "CUST001", "email": "john.doe@example.com", "name": "John Doe"},
+        {"customer_id": "CUST002", "email": "jane.doe@example.com", "name": "Jane Doe"},
+    ]))
+    monkeypatch.setitem(api.orchestrator.tools, "account_lookup", AccountLookupTool())
+    sid = client.post("/sessions", headers=auth()).json()["session_id"]
+
+    def ask(query):
+        result = client.post("/chat", headers=auth(), json={"query": query, "session_id": sid})
+        assert result.status_code == 200
+        return result.json()["response"]
+
+    assert "John Doe" in ask("Show account for JOHN.DOE@example.com")
+    for value in ("doe@example.com", "john.doe@", "CUST00", "CUST001x",
+                  "john.doe@example.com and jane.doe@example.com"):
+        response = ask(f"Show account for {value}")
+        assert "John Doe" not in response and "Jane Doe" not in response
+        assert "email" in response.lower() or "clarif" in response.lower()

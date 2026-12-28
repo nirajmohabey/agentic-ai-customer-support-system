@@ -1,16 +1,33 @@
 """Informational policy snippets and escalation guidance."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
 from src.tools.schemas import PolicyInput, PolicyOutput
 
 
+_TOPICS = {
+    "returns": r"(?:send|mail|ship)\s+(?:\w+\s+){0,4}back",
+    "legal": r"legal action|sue|lawsuit|suing",
+    "mismatch": r"(?:wrong|incorrect)\s+(?:colou?r|size|item|product)",
+    "fees": r"restocking fees?|fee waiver|waive\s+(?:\w+\s+){0,3}(?:fees?|charges?)",
+}
+
+
+def policy_topic(text: str) -> str | None:
+    """Recognize requests shared by the router and the policy tool."""
+    for name, pattern in _TOPICS.items():
+        if re.search(rf"\b(?:{pattern})\b", text, re.I):
+            return name
+    return None
+
+
 # Static policy text (deterministic).
 POLICY_SNIPPETS: List[tuple[tuple[str, ...], str]] = [
     (
-        ("return", "refund", "send back", "exchange"),
+        ("return", "refund", "returns", "exchange"),
         "Returns: 30-day window, unused items in original packaging. Open a ticket for "
         "return labels; refunds post within 5-7 business days after warehouse receipt.",
     ),
@@ -27,6 +44,14 @@ POLICY_SNIPPETS: List[tuple[tuple[str, ...], str]] = [
     (
         ("human", "agent", "person", "representative", "manager"),
         "Escalation: submit a ticket to request a human agent.",
+    ),
+    (
+        ("mismatch",),
+        "For an item that differs from your order, submit a ticket with the order number and item details.",
+    ),
+    (
+        ("fees",),
+        "Support can review a fee waiver request. Submit a ticket with the order number. No fee has been changed.",
     ),
     (
         ("ticket", "complaint", "dispute", "legal"),
@@ -48,13 +73,17 @@ class PolicyHandlerTool:
 
         actions: List[Dict[str, Any]] = []
         lower = query.lower()
+        topic = policy_topic(query)
+
+        def matches(keywords):
+            return any(re.search(rf"\b{re.escape(k)}\b", lower) for k in keywords)
 
         for keywords, snippet in POLICY_SNIPPETS:
-            if any(k in lower for k in keywords):
+            if topic in keywords or matches(keywords):
                 actions.append({"action": "policy_snippet", "detail": snippet})
 
-        wants_human = any(
-            k in lower for k in ("human", "agent", "person", "representative", "manager")
+        wants_human = matches(
+            ("human", "agent", "person", "representative", "manager")
         )
         if wants_human:
             actions.append(

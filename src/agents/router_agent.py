@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 
 import config
+from src.tools.policy_handler import policy_topic
 from src.tools.schemas import RouterToolName
 
 if TYPE_CHECKING:
@@ -60,6 +61,10 @@ class RouterAgent:
         "track",
         "tracking",
         "order status",
+        "order number",
+        "order id",
+        "that order",
+        "this order",
         "where is my order",
         "shipment",
         "shipped",
@@ -67,11 +72,12 @@ class RouterAgent:
         "package",
     )
     CUSTOMER_KEYS = (
-        "my account",
+        "account",
+        "accounts",
         "account info",
         "profile",
         "customer id",
-        "cust",
+        "customer number",
         "email on file",
         "lookup my account",
     )
@@ -89,18 +95,35 @@ class RouterAgent:
         "manager",
         "cancel my order",
         "chargeback",
+        "damaged",
+        "broken",
     )
     FAQ_KEYS = (
         "return policy",
+        "exchange policy",
+        "warranty policy",
+        "billing address",
+        "create an account",
+        "customer support",
+        "business hours",
+        "bulk orders",
+        "promo code",
+        "gift cards",
         "how long",
         "shipping time",
         "payment method",
+        "payment methods",
         "do you ship",
         "international",
         "password",
         "faq",
         "what is your",
         "how do i",
+        "how can i",
+        "how can i track",
+        "how do i track",
+        "can i change",
+        "what happens if",
     )
 
     _TIE_PRIORITY: Dict[IntentName, int] = {
@@ -111,26 +134,23 @@ class RouterAgent:
         "unknown": 99,
     }
 
-    # Follow-up: no order id in text but user refers to prior order
-    _ORDER_FOLLOWUP_PHRASES = (
-        "that order",
-        "this order",
-        "same order",
-        "the order",
-        "tracking number",
-        "where is it",
-        "status of it",
-        "delivered yet",
-        "still waiting",
-        "not arrived",
+    # Reuse a prior successful lookup only on a clear reference to that record.
+    _ORDER_FOLLOWUP = re.compile(
+        r"(?:where is |show |track |status of |what is the status of )?"
+        r"(?:that order|this order|the same order)(?: now| again)?"
+        r"|(?:where is|status of) it(?: now)?|(?:has it been )?delivered yet"
+        r"|still waiting(?: (?:on|for) (?:that|the|my|this) "
+        r"(?:order|delivery|shipment|package|parcel|thing)(?: from [a-z ]+)?)?"
+        r"|tracking number|not arrived"
     )
-    _CUSTOMER_FOLLOWUP_PHRASES = (
-        "that account",
-        "same account",
-        "that email",
-        "same customer",
-        "lookup again",
-        "those details",
+    _CUSTOMER_FOLLOWUP = re.compile(
+        r"(?:show |look up |check )?(?:the )?(?:same|that) (?:account|email|customer)"
+        r"|look ?up again|those details"
+    )
+    _EMAIL = re.compile(
+        r"[a-z0-9][a-z0-9_%+-]*(?:\.[a-z0-9_%+-]+)*@"
+        r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}",
+        re.ASCII,
     )
 
     def __init__(self, confidence_threshold: float | None = None):
@@ -140,36 +160,32 @@ class RouterAgent:
             else config.settings.confidence_threshold
         )
 
-    @staticmethod
-    def _extract_email(text: str) -> Optional[str]:
-        m = re.search(
-            r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
-            text,
-        )
-        return m.group(0).lower() if m else None
-
-    @staticmethod
-    def _extract_order_id(text: str) -> Optional[str]:
-        m = re.search(r"ORD\s*#?\s*(\d+)", text, re.I)
-        if m:
-            return "ORD" + m.group(1).zfill(6)
-        m = re.search(r"ORD(\d+)", text, re.I)
-        if m:
-            return "ORD" + m.group(1).zfill(6)
-        return None
-
-    @staticmethod
-    def _extract_customer_id(text: str) -> Optional[str]:
-        m = re.search(r"CUST\s*#?\s*(\d+)", text, re.I)
-        if m:
-            return "CUST" + m.group(1).zfill(3)
-        m = re.search(r"\bCUST(\d{3})\b", text, re.I)
-        if m:
-            return "CUST" + m.group(1)
-        return None
+    @classmethod
+    def _identifiers(cls, lower: str) -> set[tuple[IntentName, str]]:
+        """Keep whole tokens. An invalid candidate blocks fallback to session data."""
+        candidates: set[tuple[IntentName, str]] = set()
+        text = re.sub(r"\b(ord|cust)\s*#\s*", r"\1#", lower)
+        for word in text.split():
+            token = word.strip('()[]<>"').rstrip(".,!?;:").strip('()[]<>"')
+            if "@" in token:
+                email = token if cls._EMAIL.fullmatch(token) else ""
+                candidates.add(("account_customer", email))
+                continue
+            match = re.search(r"(ord|cust)(?=[#0-9])", token)
+            if not match and token not in {"ord", "cust"}:
+                continue
+            prefix = match[1] if match else token
+            kind: IntentName = "order_tracking" if prefix == "ord" else "account_customer"
+            width = 6 if prefix == "ord" else 3
+            short = re.fullmatch(rf"{prefix}#([0-9]{{1,{width}}})", token)
+            if short:
+                token = prefix + short[1].zfill(width)
+            valid = re.fullmatch(rf"{prefix}[0-9]{{{width}}}", token)
+            candidates.add((kind, token.upper() if valid else ""))
+        return candidates
 
     def _score_bucket(self, lower: str, keys: tuple) -> tuple[float, List[str]]:
-        hits = [k for k in keys if k in lower]
+        hits = [k for k in keys if re.search(rf"\b{re.escape(k)}\b", lower)]
         if not hits:
             return 0.0, []
         raw = min(1.0, 0.35 + 0.2 * len(hits))
@@ -177,37 +193,27 @@ class RouterAgent:
 
     def _apply_memory_entities(
         self,
-        q: str,
         lower: str,
         ctx: Dict[str, Optional[str]],
         explanation: List[str],
-    ) -> tuple[Optional[str], Optional[str], Optional[str]]:
-        """Fill missing email / order / cust from session when query is a follow-up."""
-        email = self._extract_email(q)
-        order_id = self._extract_order_id(q)
-        cust_id = self._extract_customer_id(q)
-
-        if order_id is None and ctx.get("last_order_id"):
-            if any(p in lower for p in self._ORDER_FOLLOWUP_PHRASES) or (
-                any(w in lower for w in ("tracking", "status", "delivered", "package"))
-                and len(lower.split()) <= 14
-            ):
-                order_id = ctx["last_order_id"]
-                explanation.append(f"context:last_order_id={order_id}")
-
-        if email is None and cust_id is None and ctx.get("last_customer_email"):
-            if any(p in lower for p in self._CUSTOMER_FOLLOWUP_PHRASES) or (
-                "account" in lower and len(lower.split()) <= 10 and "@" not in q
-            ):
-                email = ctx["last_customer_email"]
-                explanation.append("context:last_customer_email")
-
-        if cust_id is None and ctx.get("last_customer_id") and email is None:
-            if any(p in lower for p in self._CUSTOMER_FOLLOWUP_PHRASES):
-                cust_id = ctx["last_customer_id"]
-                explanation.append("context:last_customer_id")
-
-        return email, order_id, cust_id
+    ) -> tuple[Optional[IntentName], str]:
+        candidates = self._identifiers(lower)
+        if len(candidates) == 1:
+            return candidates.pop()
+        if candidates:
+            explanation.append("multiple_identifiers")
+            kind = "order_tracking" if any(k == "order_tracking" for k, _ in candidates) else "account_customer"
+            return kind, ""
+        phrase = lower.rstrip(".!?")
+        if self._ORDER_FOLLOWUP.fullmatch(phrase) and ctx.get("last_order_id"):
+            explanation.append(f"context:last_order_id={ctx['last_order_id']}")
+            return "order_tracking", ctx["last_order_id"] or ""
+        if self._CUSTOMER_FOLLOWUP.fullmatch(phrase):
+            for key in ("last_customer_email", "last_customer_id"):
+                if ctx.get(key):
+                    explanation.append(f"context:{key}")
+                    return "account_customer", ctx[key] or ""
+        return None, ""
 
     def _tier_and_confidence(
         self,
@@ -249,9 +255,7 @@ class RouterAgent:
         ctx: Dict[str, Optional[str]] = (
             memory.get_routing_context() if memory is not None else {}
         )
-        email, order_id, cust_id = self._apply_memory_entities(
-            q, lower, ctx, explanation
-        )
+        lookup_intent, identifier = self._apply_memory_entities(lower, ctx, explanation)
 
         scores: Dict[IntentName, float] = {
             "faq_general": 0.0,
@@ -278,15 +282,20 @@ class RouterAgent:
         scores["faq_general"] += s
         reasons["faq_general"].extend(rs)
 
-        if order_id:
-            scores["order_tracking"] = max(scores["order_tracking"], 0.95)
-            reasons["order_tracking"].append(f"entity:order_id={order_id}")
-        if email:
-            scores["account_customer"] = max(scores["account_customer"], 0.95)
-            reasons["account_customer"].append(f"entity:email={email}")
-        if cust_id:
-            scores["account_customer"] = max(scores["account_customer"], 0.9)
-            reasons["account_customer"].append(f"entity:customer_id={cust_id}")
+        topic = policy_topic(lower)
+        if topic:
+            scores["policy_escalation"] = max(scores["policy_escalation"], 0.9)
+            reasons["policy_escalation"].append(f"policy:{topic}")
+
+        if lookup_intent:
+            scores[lookup_intent] = max(scores[lookup_intent], 0.95)
+            if identifier:
+                entity = "order_id" if lookup_intent == "order_tracking" else (
+                    "email" if "@" in identifier else "customer_id"
+                )
+                reasons[lookup_intent].append(f"entity:{entity}={identifier}")
+            else:
+                reasons[lookup_intent].append("needs_complete_identifier")
 
         if scores["policy_escalation"] > 0 and any(
             w in lower for w in ("human", "agent", "refund", "complaint", "ticket")
@@ -333,15 +342,11 @@ class RouterAgent:
         if best_intent == "faq_general":
             selected_tool = "faq_search"
             tool_input = {"query": q}
-        elif best_intent == "account_customer":
+        elif best_intent in ("account_customer", "order_tracking"):
             selected_tool = "account_lookup"
-            ident = email or cust_id or q
-            tool_input = {"lookup_kind": "customer", "identifier": ident}
-            explanation.append(f"tool_input.identifier={ident!r}")
-        elif best_intent == "order_tracking":
-            selected_tool = "account_lookup"
-            ident = order_id or q
-            tool_input = {"lookup_kind": "order", "identifier": ident}
+            kind = "order" if best_intent == "order_tracking" else "customer"
+            ident = identifier if best_intent == lookup_intent else ""
+            tool_input = {"lookup_kind": kind, "identifier": ident}
             explanation.append(f"tool_input.identifier={ident!r}")
         elif best_intent == "policy_escalation":
             selected_tool = "policy_handler"
@@ -354,15 +359,9 @@ class RouterAgent:
             selected_tool = "none"
             tool_input = {}
 
-        entity_for_winner = False
-        if best_intent == "order_tracking" and order_id:
-            entity_for_winner = True
-        elif best_intent == "account_customer" and (email or cust_id):
-            entity_for_winner = True
-
         tier, confidence = self._tier_and_confidence(
             intent=best_intent,
-            entity_for_winner=entity_for_winner,
+            entity_for_winner=bool(identifier and best_intent == lookup_intent),
             keyword_score=scores[best_intent] if best_intent != "unknown" else 0.0,
             runner_up=second_score,
             gap=gap,

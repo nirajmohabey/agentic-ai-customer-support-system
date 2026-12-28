@@ -54,7 +54,7 @@ class ResponseAgent:
             else:
                 lines.append(
                     f"[Lookup failed: {tool_output.get('failure')}] "
-                    "Verify the email, customer id, or order number."
+                    "Please provide one complete account email, customer ID, or order number."
                 )
             return "\n".join(lines)
 
