@@ -51,7 +51,7 @@ class SupportOrchestrator:
         }
 
     def _execute_tool(
-        self, name: str, tool_input: Dict[str, Any]
+        self, name: str, tool_input: Dict[str, Any], customer_id: Optional[str] = None
     ) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
         if name not in self.tools:
             return None, "unknown_tool"
@@ -63,6 +63,7 @@ class SupportOrchestrator:
                     {
                         "lookup_kind": tool_input.get("lookup_kind", "customer"),
                         "identifier": tool_input.get("identifier", ""),
+                        "customer_id": customer_id,
                     }
                 )
             elif name == "policy_handler":
@@ -111,7 +112,7 @@ class SupportOrchestrator:
             tool_out = None
         else:
             tool_name = decision.selected_tool
-            tool_out, err = self._execute_tool(tool_name, decision.tool_input)
+            tool_out, err = self._execute_tool(tool_name, decision.tool_input, memory.customer_id)
             trace["executed_tool"] = tool_name
             trace["tool_output"] = tool_out
             memory.record_tool_output(tool_name or "none", tool_out or {})

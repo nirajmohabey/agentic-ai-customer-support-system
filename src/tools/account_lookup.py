@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import config
 from src.tools.schemas import AccountLookupInput, AccountLookupOutput
@@ -48,9 +48,26 @@ class AccountLookupTool:
         short = re.fullmatch(rf"{prefix}\s*#\s*([0-9]{{1,{width}}})", key)
         return prefix + short[1].zfill(width) if short else key
 
+    @staticmethod
+    def _owned(row: Dict[str, Any], owner: Optional[str]) -> bool:
+        """An owner sees only their own rows. No owner means a local, single-operator run."""
+        return owner is None or str(row.get("customer_id") or "").strip().lower() == owner.strip().lower()
+
+    @staticmethod
+    def _not_found(kind: str) -> AccountLookupOutput:
+        # The same answer as an unknown ID, so callers cannot tell that the record exists.
+        return {
+            "ok": False,
+            "record_type": kind,
+            "data": None,
+            "summary": "",
+            "failure": f"{kind}_not_found",
+        }
+
     def run(self, inp: AccountLookupInput) -> AccountLookupOutput:
         kind = inp.get("lookup_kind")
         ident = (inp.get("identifier") or "").strip()
+        owner = inp.get("customer_id")
         if not ident:
             return {
                 "ok": False,
@@ -70,6 +87,8 @@ class AccountLookupTool:
                     "failure": "customer_db_unavailable",
                 }
             c = self._customer_exact.get(key)
+            if c and not self._owned(c, owner):
+                return self._not_found("customer")
             if not c:
                 return {
                     "ok": False,
@@ -100,6 +119,8 @@ class AccountLookupTool:
                     "failure": "order_db_unavailable",
                 }
             o = self._order_exact.get(key)
+            if o and not self._owned(o, owner):
+                return self._not_found("order")
             if not o:
                 return {
                     "ok": False,

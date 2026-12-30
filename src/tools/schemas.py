@@ -23,6 +23,7 @@ class AccountLookupInput(TypedDict, total=False):
 
     lookup_kind: Literal["customer", "order"]
     identifier: str
+    customer_id: Optional[str]  # Signed-in customer. Other customers' rows read as not found.
 
 
 class AccountLookupOutput(TypedDict):

@@ -81,7 +81,7 @@ def test_chat_rejects_partial_and_ambiguous_followups(client, monkeypatch):
     from src.tools.account_lookup import AccountLookupTool
 
     (api.config.DATA_DIR / "customers.json").write_text(json.dumps([
-        {"customer_id": "CUST001", "email": "john.doe@example.com", "name": "John Doe"},
+        {"customer_id": "A", "email": "john.doe@example.com", "name": "John Doe"},
         {"customer_id": "CUST002", "email": "jane.doe@example.com", "name": "Jane Doe"},
     ]))
     monkeypatch.setitem(api.orchestrator.tools, "account_lookup", AccountLookupTool())
@@ -98,3 +98,31 @@ def test_chat_rejects_partial_and_ambiguous_followups(client, monkeypatch):
         response = ask(f"Show account for {value}")
         assert "John Doe" not in response and "Jane Doe" not in response
         assert "email" in response.lower() or "clarif" in response.lower()
+
+
+def test_customers_cannot_read_each_others_records(client, monkeypatch):
+    from src.tools.account_lookup import AccountLookupTool
+
+    (api.config.DATA_DIR / "customers.json").write_text(json.dumps([
+        {"customer_id": "A", "email": "ann@example.com", "name": "Ann Own"},
+        {"customer_id": "CUST002", "email": "jane@example.com", "name": "Jane Other"},
+    ]))
+    (api.config.DATA_DIR / "orders.json").write_text(json.dumps([
+        {"order_id": "ORD000001", "customer_id": "A", "status": "shipped", "payment_status": "paid"},
+        {"order_id": "ORD000002", "customer_id": "CUST002", "status": "delivered", "payment_status": "paid"},
+    ]))
+    monkeypatch.setitem(api.orchestrator.tools, "account_lookup", AccountLookupTool())
+    sid = client.post("/sessions", headers=auth()).json()["session_id"]
+
+    def ask(query):
+        return client.post("/chat", headers=auth(), json={"query": query, "session_id": sid}).json()["response"]
+
+    assert "Ann Own" in ask("Show account for ann@example.com")
+    assert "shipped" in ask("Track order ORD000001")
+    for query in ("Show account for jane@example.com", "Customer id CUST002 account details", "Track order ORD000002"):
+        answer = ask(query)
+        assert "not_found" in answer and "Jane" not in answer and "delivered" not in answer
+    # The refused order must not become the session's "that order".
+    assert "ORD000001" in ask("Where is that order?")
+    # The reply is the same as for an ID that does not exist.
+    assert ask("Track order ORD000002") == ask("Track order ORD999999")
