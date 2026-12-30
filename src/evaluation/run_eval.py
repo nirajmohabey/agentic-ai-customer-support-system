@@ -16,7 +16,11 @@ def load_cases() -> list:
         return json.load(f)
 
 
-def main() -> None:
+MIN_ACCURACY = 0.95  # The known miss needs memory of earlier messages, which this check does not use.
+
+
+def main() -> int:
+    """Print the scores. Return 1 when routing or tool choice falls below the minimum."""
     router = RouterAgent()
     cases = load_cases()
     intent_ok = 0
@@ -56,7 +60,11 @@ def main() -> None:
         )
         for f in failures:
             print("  ", f)
+    if min(intent_ok, tool_ok) < MIN_ACCURACY * n:
+        print(f"\nBelow the required {MIN_ACCURACY:.0%}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
