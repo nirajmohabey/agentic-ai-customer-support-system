@@ -168,6 +168,7 @@ Lookup requires one complete email address, a customer ID such as `CUST001`, or 
 | Unknown / low-confidence route | No tool call; clarification template |
 | FAQ no match | Structured “no match” message; suggests order/email |
 | Customer/order not found | Lookup failure code in tool output; response cites failure |
+| Another customer's account or order | Same "not found" answer as an unknown ID. The API looks up rows for the signed-in customer only. `run_system.py` and the Streamlit demo have no sign-in and can read all mock rows |
 | Ticket queue temporarily unavailable | HTTP 503. Retry with the same idempotency key |
 | Tool exception in orchestrator | `policy_handler` invoked with error context |
 
